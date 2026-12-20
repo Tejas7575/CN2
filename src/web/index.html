@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SimPy NetSim 3D — FIFO, Priority & WFQ Packet Scheduling Lab</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%2300e5ff'/></svg>" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & Live Telemetry Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <h1>SimPy NetSim <span class="accent">3D</span></h1>
+          <p class="subtitle">Discrete-Event Packet Scheduling · FIFO · Priority · WFQ</p>
+        </div>
+      </div>
+
+      <div class="telemetry-strip">
+        <div class="tele-pill">
+          <span class="tele-label">Status</span>
+          <span id="status-badge" class="status-badge live">● LIVE</span>
+        </div>
+        <div class="tele-pill">
+          <span class="tele-label">Sim Time</span>
+          <span id="tele-sim-time" class="tele-val">0.00 s</span>
+        </div>
+        <div class="tele-pill">
+          <span class="tele-label">Offered / Bottleneck</span>
+          <span id="tele-load" class="tele-val">0.90 / 1.00 Mbps</span>
+        </div>
+        <div class="tele-pill">
+          <span class="tele-label">R3 Util</span>
+          <span id="tele-util" class="tele-val">0.0%</span>
+        </div>
+        <div class="tele-pill">
+          <span class="tele-label">Jain's Fairness</span>
+          <span id="tele-fairness" class="tele-val">1.000</span>
+        </div>
+        <div class="tele-pill">
+          <span class="tele-label">Drops</span>
+          <span id="tele-drops" class="tele-val warn">0</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-play-pause" class="btn btn-primary" title="Pause or resume simulation">⏸ Pause</button>
+        <button id="btn-burst" class="btn btn-amber" title="Inject a multi-class congestion burst">⚡ Burst</button>
+        <button id="btn-reset" class="btn btn-ghost" title="Reset SimPy simulation">↺ Reset</button>
+        <button id="btn-compare" class="btn btn-accent" title="Run FIFO vs Priority vs WFQ comparison">📊 Compare All 3</button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Workspace -->
+    <main class="workspace">
+      <!-- Left Control Panel -->
+      <aside class="control-panel">
+        <section class="panel-card">
+          <div class="card-header">
+            <h2>Scheduling Policy</h2>
+            <span id="active-policy-tag" class="badge-policy">FIFO</span>
+          </div>
+          <div class="scheduler-grid">
+            <button class="sched-btn active" data-sched="FIFO">
+              <strong>FIFO</strong>
+              <span>First-In First-Out</span>
+            </button>
+            <button class="sched-btn" data-sched="PRIORITY">
+              <strong>Priority</strong>
+              <span>Strict Non-Preemptive</span>
+            </button>
+            <button class="sched-btn" data-sched="WFQ">
+              <strong>WFQ</strong>
+              <span>Weighted Fair Queue</span>
+            </button>
+          </div>
+          <p id="sched-desc" class="policy-hint">
+            Single shared router queue; packets transmit strictly in arrival order (head-of-line exposure).
+          </p>
+        </section>
+
+        <section class="panel-card">
+          <div class="card-header">
+            <h2>Traffic Scenarios</h2>
+            <span class="mini-note">One-click presets</span>
+          </div>
+          <div class="preset-grid">
+            <button class="preset-btn active" data-preset="balanced">Balanced (90%)</button>
+            <button class="preset-btn" data-preset="bulk_flood">Bulk Flood</button>
+            <button class="preset-btn" data-preset="voip_overload">VoIP Overload</button>
+            <button class="preset-btn" data-preset="bursty_wan">Bursty WAN</button>
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <div class="card-header">
+            <h2>Packet Arrival Rates (λ)</h2>
+            <span class="mini-note">pkt / sec</span>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span><i class="dot dot-high"></i>VoIP / Control (High)</span>
+              <span id="val-rate-high" class="mono">50 pkt/s · 160 kbps</span>
+            </div>
+            <input id="rate-high" type="range" min="0" max="260" step="5" value="50" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span><i class="dot dot-med"></i>Video Stream (Medium)</span>
+              <span id="val-rate-med" class="mono">45 pkt/s · 288 kbps</span>
+            </div>
+            <input id="rate-med" type="range" min="0" max="180" step="5" value="45" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span><i class="dot dot-low"></i>Bulk Transfer (Low)</span>
+              <span id="val-rate-low" class="mono">40 pkt/s · 448 kbps</span>
+            </div>
+            <input id="rate-low" type="range" min="0" max="180" step="5" value="40" />
+          </div>
+        </section>
+
+        <section class="panel-card" id="wfq-weights-card">
+          <div class="card-header">
+            <h2>WFQ Class Weights</h2>
+            <span id="weight-share-summary" class="mini-note">50% · 30% · 20%</span>
+          </div>
+          <div class="weight-bar">
+            <div id="wbar-high" class="wbar-seg high" style="width: 50%"></div>
+            <div id="wbar-med" class="wbar-seg med" style="width: 30%"></div>
+            <div id="wbar-low" class="wbar-seg low" style="width: 20%"></div>
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span><i class="dot dot-high"></i>High Weight (w₁)</span>
+              <span id="val-w-high" class="mono">5</span>
+            </div>
+            <input id="w-high" type="range" min="1" max="10" step="1" value="5" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span><i class="dot dot-med"></i>Medium Weight (w₂)</span>
+              <span id="val-w-med" class="mono">3</span>
+            </div>
+            <input id="w-med" type="range" min="1" max="10" step="1" value="3" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-label">
+              <span><i class="dot dot-low"></i>Low Weight (w₃)</span>
+              <span id="val-w-low" class="mono">2</span>
+            </div>
+            <input id="w-low" type="range" min="1" max="10" step="1" value="2" />
+          </div>
+        </section>
+
+        <section class="panel-card">
+          <div class="card-header">
+            <h2>Link & Playback Controls</h2>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Bottleneck R3→R4</span>
+              <span id="val-bw" class="mono">1.0 Mbps</span>
+            </div>
+            <input id="bw-slider" type="range" min="0.4" max="4.0" step="0.1" value="1.0" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Router Buffer Size</span>
+              <span id="val-buf" class="mono">36 pkts</span>
+            </div>
+            <input id="buf-slider" type="range" min="12" max="72" step="6" value="36" />
+          </div>
+
+          <div class="inline-controls">
+            <div>
+              <span class="mini-label">Traffic Pattern</span>
+              <div class="seg-group">
+                <button class="seg-btn active" data-pattern="POISSON">Poisson</button>
+                <button class="seg-btn" data-pattern="BURSTY">Bursty</button>
+              </div>
+            </div>
+            <div>
+              <span class="mini-label">Sim Speed</span>
+              <div class="seg-group">
+                <button class="speed-btn" data-speed="0.1">0.1x</button>
+                <button class="speed-btn active" data-speed="0.2">0.2x</button>
+                <button class="speed-btn" data-speed="0.5">0.5x</button>
+                <button class="speed-btn" data-speed="1.0">1x</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Center Interactive 3D Canvas -->
+      <section class="stage-column">
+        <!-- Top Class KPI Cards -->
+        <div class="kpi-row">
+          <div class="kpi-card high">
+            <div class="kpi-title"><i class="dot dot-high"></i>VoIP / Control (High)</div>
+            <div class="kpi-metrics">
+              <div><span>Avg Wait</span><strong id="kpi-high-wait">0.0 ms</strong></div>
+              <div><span>P95 Wait</span><strong id="kpi-high-p95">0.0 ms</strong></div>
+              <div><span>Throughput</span><strong id="kpi-high-kbps">0 kbps</strong></div>
+              <div><span>Drop Rate</span><strong id="kpi-high-drop">0.0%</strong></div>
+            </div>
+          </div>
+          <div class="kpi-card med">
+            <div class="kpi-title"><i class="dot dot-med"></i>Video Stream (Medium)</div>
+            <div class="kpi-metrics">
+              <div><span>Avg Wait</span><strong id="kpi-med-wait">0.0 ms</strong></div>
+              <div><span>P95 Wait</span><strong id="kpi-med-p95">0.0 ms</strong></div>
+              <div><span>Throughput</span><strong id="kpi-med-kbps">0 kbps</strong></div>
+              <div><span>Drop Rate</span><strong id="kpi-med-drop">0.0%</strong></div>
+            </div>
+          </div>
+          <div class="kpi-card low">
+            <div class="kpi-title"><i class="dot dot-low"></i>Bulk Transfer (Low)</div>
+            <div class="kpi-metrics">
+              <div><span>Avg Wait</span><strong id="kpi-low-wait">0.0 ms</strong></div>
+              <div><span>P95 Wait</span><strong id="kpi-low-p95">0.0 ms</strong></div>
+              <div><span>Throughput</span><strong id="kpi-low-kbps">0 kbps</strong></div>
+              <div><span>Drop Rate</span><strong id="kpi-low-drop">0.0%</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Three.js 3D Viewport -->
+        <div class="viewport-wrapper">
+          <div id="three-container"></div>
+          <div id="labels-overlay"></div>
+
+          <!-- Camera Preset Toolbar -->
+          <div class="camera-toolbar">
+            <button class="cam-btn active" data-cam="overview">Overview</button>
+            <button class="cam-btn" data-cam="core">Core R3</button>
+            <button class="cam-btn" data-cam="queues">Queue View</button>
+            <button class="cam-btn" data-cam="top">Top-Down</button>
+          </div>
+
+          <!-- 3D Legend -->
+          <div class="scene-legend">
+            <span><i class="dot dot-high"></i>High (400B)</span>
+            <span><i class="dot dot-med"></i>Medium (800B)</span>
+            <span><i class="dot dot-low"></i>Low (1400B)</span>
+            <span><i class="dot dot-drop"></i>Tail Drop</span>
+          </div>
+
+          <!-- Selected Router Queue Inspector HUD -->
+          <div class="router-inspector">
+            <div class="inspector-header">
+              <div>
+                <span class="mini-label">Selected Router</span>
+                <h3 id="insp-title">R3 · Core Bottleneck</h3>
+              </div>
+              <div class="router-pills">
+                <button class="r-pill" data-router="R1">R1</button>
+                <button class="r-pill" data-router="R2">R2</button>
+                <button class="r-pill active" data-router="R3">R3</button>
+                <button class="r-pill" data-router="R4">R4</button>
+              </div>
+            </div>
+            <div class="inspector-bars">
+              <div class="qbar-row">
+                <span>High Q</span>
+                <div class="qbar-track"><div id="qbar-high" class="qbar-fill high"></div></div>
+                <span id="qtxt-high" class="mono">0/12</span>
+              </div>
+              <div class="qbar-row">
+                <span>Med Q</span>
+                <div class="qbar-track"><div id="qbar-med" class="qbar-fill med"></div></div>
+                <span id="qtxt-med" class="mono">0/12</span>
+              </div>
+              <div class="qbar-row">
+                <span>Low Q</span>
+                <div class="qbar-track"><div id="qbar-low" class="qbar-fill low"></div></div>
+                <span id="qtxt-low" class="mono">0/12</span>
+              </div>
+            </div>
+            <div class="inspector-foot">
+              <span>Queued: <strong id="insp-total">0</strong></span>
+              <span>Link: <strong id="insp-bw">1.0 Mbps</strong></span>
+              <span>V(t): <strong id="insp-vt">0.0</strong></span>
+              <span>Drops: <strong id="insp-drops">0</strong></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Live Charts Panel -->
+      <aside class="charts-panel">
+        <div class="chart-card">
+          <div class="card-header">
+            <h3>Live Queue Waiting Time (ms)</h3>
+            <span class="mini-note">Rolling avg per class</span>
+          </div>
+          <div class="chart-box"><canvas id="chart-wait"></canvas></div>
+        </div>
+
+        <div class="chart-card">
+          <div class="card-header">
+            <h3>R3 Core Queue Depth (packets)</h3>
+            <span class="mini-note">Bottleneck buffer occupancy</span>
+          </div>
+          <div class="chart-box"><canvas id="chart-queue"></canvas></div>
+        </div>
+
+        <div class="chart-card">
+          <div class="card-header">
+            <h3>Live Throughput Share (kbps)</h3>
+            <span class="mini-note">Delivered bandwidth</span>
+          </div>
+          <div class="chart-box"><canvas id="chart-throughput"></canvas></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- 3-Way Comparison Modal -->
+  <div id="compare-modal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h2>FIFO vs Priority vs WFQ — Comparative Benchmark</h2>
+          <p id="compare-subtitle" class="subtitle">
+            Identical SimPy seed &amp; offered traffic evaluated for 15.0 simulation seconds
+          </p>
+        </div>
+        <button id="btn-close-compare" class="btn btn-ghost">✕ Close</button>
+      </div>
+
+      <div id="compare-loading" class="compare-loading hidden">
+        Running SimPy discrete-event comparison across FIFO, Priority, and WFQ...
+      </div>
+
+      <div id="compare-body">
+        <div class="compare-charts-grid">
+          <div class="chart-card modal-chart">
+            <h3>Average Waiting Time Comparison (ms)</h3>
+            <div class="chart-box-lg"><canvas id="cmp-wait-chart"></canvas></div>
+          </div>
+          <div class="chart-card modal-chart">
+            <h3>P95 Tail Latency Comparison (ms)</h3>
+            <div class="chart-box-lg"><canvas id="cmp-p95-chart"></canvas></div>
+          </div>
+          <div class="chart-card modal-chart">
+            <h3>Throughput Share (kbps) &amp; Fairness</h3>
+            <div class="chart-box-lg"><canvas id="cmp-tput-chart"></canvas></div>
+          </div>
+        </div>
+
+        <div class="compare-table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>Scheduler</th>
+                <th>High Wait</th>
+                <th>Med Wait</th>
+                <th>Low Wait</th>
+                <th>High Drop</th>
+                <th>Low Drop</th>
+                <th>Throughput (H / M / L kbps)</th>
+                <th>Jain's Fairness</th>
+                <th>Weighted Fairness</th>
+              </tr>
+            </thead>
+            <tbody id="compare-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/vendor/three.min.js"></script>
+  <script src="/vendor/OrbitControls.js"></script>
+  <script src="/vendor/chart.umd.min.js"></script>
+  <script src="/js/scene3d.js"></script>
+  <script src="/js/charts.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
